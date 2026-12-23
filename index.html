@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stellar object explorer</title>
+<meta name="claude:search" content="An interactive star map of 16 real objects: nebulae, stars, neutron stars and black holes, joined by lines that show what turns into what. Tap one to open a moving picture, a short explanation, its size, mass, temperature and age, and a three-question quiz. Dark petrol sky with rose and teal light. Also: astronomy quiz, stellar evolution chart, space field guide.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Jost:wght@400;500;600&display=swap">
+<style>
+/* Night subject, one palette in both themes: petrol sky (oxygen light), rose accent (hydrogen light) */
+:root{color-scheme:dark;--bg:#051d24;--panel:#0b2e37;--line:#2b5c64;--ink:#ecf6f3;--soft:#a9c9c8;--teal:#86e3d3;--rose:#ff9196;--head:Jost,Futura,"Century Gothic",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg)}
+body{color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--head);font-weight:500;line-height:1.08;margin:0;text-wrap:balance}
+p{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+.btn{min-height:48px;padding:10px 20px;border-radius:24px;background:var(--teal);color:#04211f;font-weight:700}
+.btn.quiet{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+@media (hover:hover){.btn:hover{filter:brightness(1.1)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+main{position:relative;overflow:hidden}
+#sky{position:absolute;inset:0;width:100%;height:100%}
+header{position:relative;max-width:1240px;margin:auto;padding:28px 20px 0;display:grid;gap:12px}
+h1{font-size:clamp(36px,6vw,52px)}
+header p{max-width:52ch;color:var(--soft)}
+.score{display:flex;align-items:center;gap:12px;font-size:15px;color:var(--ink)}
+.score i{flex:1;max-width:220px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.score b{display:block;height:100%;width:0;background:var(--teal);border-radius:3px;transition:width .4s}
+@media(min-width:760px){header{grid-template-columns:1fr auto;align-items:end;padding-top:36px}.score{width:300px}header p{grid-row:2}}
+</style>
+<main>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header>
+    <h1>How stars live and die</h1>
+    <p>Tap any object to see what it is, then try its three questions. Follow the lines to see what turns into what.</p>
+    <div class="score"><span id="total">0 of 48 right</span><i><b id="bar"></b></i></div>
+  </header>
+
+<style>
+#map{position:relative;max-width:560px;margin:auto;height:1590px;--k:1}
+#map svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#map path{fill:none;stroke:#5fa3a4;stroke-width:1.6;stroke-linecap:round}
+#map path.maybe{stroke-dasharray:2 7}
+.obj{position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1%);width:calc(var(--s)*var(--k)*1px);height:calc(var(--s)*var(--k)*1px);translate:-50% -50%;border-radius:50%}
+.obj canvas{display:block;width:100%;height:100%;border-radius:50%;transition:scale .25s}
+.obj span{position:absolute;top:100%;left:50%;translate:-50% -4px;width:max-content;max-width:150px;text-align:center;line-height:1.2;font-size:14px;color:var(--soft);text-shadow:0 0 6px var(--bg),0 0 6px var(--bg)}
+.obj strong{display:block;font:500 17px/1.15 var(--head);color:var(--ink)}
+.obj em{display:flex;gap:5px;justify-content:center;margin-top:5px}
+.obj em i{width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #5b8f92}
+.obj em i.y{background:var(--teal);box-shadow:none}
+@media(hover:hover){.obj:hover canvas{scale:1.08}}
+@media(max-width:374px){#map{--k:.92}.obj span{max-width:120px}}
+@media(min-width:900px){#map{max-width:1240px;height:clamp(620px,64vw,790px);--k:.8}.obj{left:calc(var(--u)*1%);top:calc(var(--v)*1%)}.obj span{max-width:130px}}
+@media(min-width:1180px){#map{--k:1.06}.obj span{max-width:160px}}
+</style>
+  <div id="map"><svg id="lines" aria-hidden="true"></svg></div>
+</main>
+
+<style>
+footer{background:#03151b;color:var(--soft);font-size:15px}
+footer div{max-width:1240px;margin:auto;padding:28px 20px 40px;display:grid;gap:14px;justify-items:start}
+footer p{max-width:68ch}
+footer a{color:var(--teal)}
+</style>
+<footer><div>
+  <p>The pictures are drawn by code, not photographed, and the map isn't to scale. Each object is one real example of its stage, so Betelgeuse didn't come from Rigel, but a star like it did. Figures are rounded, and many distances and masses are still being refined.</p>
+  <p>Read more at <a href="https://science.nasa.gov/universe/stars/">NASA</a>, <a href="https://esahubble.org/">ESA/Hubble</a> and <a href="https://www.eso.org/public/">ESO</a>.</p>
+  <button class="btn quiet" id="clear">Clear my answers</button>
+</div></footer>
+
+<style>
+dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--bg);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:var(--bg)}
+.pic{position:relative;height:min(50vh,430px);background:radial-gradient(circle at 50% 45%,#0c3a44,var(--bg) 72%)}
+.pic canvas{position:absolute;inset:0;width:100%;height:100%}
+.pic p{position:absolute;right:16px;bottom:8px;font-size:13px;color:var(--soft);text-shadow:0 0 5px var(--bg)}
+#back{position:fixed;z-index:2;left:12px;top:12px;min-height:44px;padding:8px 18px 8px 12px;border-radius:22px;background:#0b2e37f2;display:flex;gap:6px;align-items:center;font-weight:700;font-size:16px}
+#back svg{width:20px;height:20px}
+.text{max-width:600px;margin:auto;padding:14px 20px 48px;display:grid;gap:26px}
+.text h2{font-size:40px}
+.text h3{font-size:24px}
+.name{color:var(--rose);font:500 20px/1.3 var(--head);margin-top:6px}
+.lead{display:grid;gap:12px}
+@media(min-width:860px){
+  .wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);height:100%}
+  .pic{height:100%}.text{overflow:auto;margin:0;max-width:none;padding:44px 44px 60px;align-content:start}
+  .text>*{max-width:560px}.text h2{font-size:52px}
+}
+</style>
+<dialog id="view" aria-labelledby="vtype"><div class="wrap">
+  <div class="pic">
+    <button id="back"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6"/></svg>Map</button>
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <p id="cap"></p>
+  </div>
+  <div class="text" id="text">
+    <div><h2 id="vtype"></h2><p class="name" id="vname"></p></div>
+    <div class="lead"><p id="v1"></p><p id="v2"></p><div><button class="btn" id="toquiz">Answer 3 questions</button></div></div>
+
+<style>
+.size p{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.size p b{color:var(--rose)}
+.rule{position:relative;height:62px;margin-top:10px}
+.rule::before{content:"";position:absolute;left:0;right:0;top:16px;height:2px;background:var(--line)}
+.rule span{position:absolute;top:12px;translate:-50% 0;font-size:13px;color:var(--soft);padding-top:14px;line-height:1.15;text-align:center;width:max-content;max-width:64px}
+.rule span::before{content:"";position:absolute;left:50%;top:0;width:2px;height:10px;margin-left:-1px;background:#5fa3a4}
+.rule b{position:absolute;top:8px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--rose);box-shadow:0 0 0 5px #ff919633;transition:left .7s cubic-bezier(.2,.8,.2,1)}
+.size small{font-size:14px;color:var(--soft)}
+dl{margin:0;display:grid;border-top:1px solid var(--line)}
+dl div{display:grid;grid-template-columns:8.4em minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+dt{color:var(--soft)}dd{margin:0}
+.links{display:grid;gap:10px}
+.links div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.links span{color:var(--soft);width:100%}
+.links button{min-height:44px;padding:8px 16px;border-radius:22px;background:var(--panel);font-size:16px}
+@media(hover:hover){.links button:hover{background:#124350}}
+</style>
+    <div class="size"><p><span>Size</span><b id="vsize"></b></p>
+      <div class="rule" aria-hidden="true"><span style="left:22%">Earth</span><span style="left:36.7%">Sun</span><span style="left:53.4%">Earth's orbit</span><span style="left:85.6%;max-width:none">1 light-year</span><b id="dot"></b></div>
+      <small>The line runs from 10 km to 100 light-years. Every tenth of it is about 25 times wider than the last.</small></div>
+    <dl id="facts"></dl>
+    <div class="links" id="links"></div>
+
+<style>
+.quiz{scroll-margin-top:68px;background:var(--panel);border-radius:20px;padding:22px 20px;display:grid;gap:16px}
+.quiz header{all:unset;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.quiz header em{display:flex;gap:7px}
+.quiz header i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 2px #5b8f92}
+.quiz header i.y{background:var(--teal);box-shadow:none}.quiz header i.n{background:var(--rose);box-shadow:none}.quiz header i.now{box-shadow:inset 0 0 0 2px var(--ink)}
+.q{font-size:19px;line-height:1.4}
+.opts{display:grid;gap:10px}
+.opts button{min-height:52px;padding:12px 16px;border-radius:12px;text-align:start;background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--line);display:flex;justify-content:space-between;gap:12px;align-items:center;line-height:1.35}
+@media(hover:hover){.opts button:enabled:hover{box-shadow:inset 0 0 0 2px var(--teal)}}
+.opts button:disabled{cursor:default;color:var(--soft)}
+.opts button.y{color:#04211f;background:var(--teal);box-shadow:none;font-weight:700}
+.opts button.n{color:#3a0508;background:var(--rose);box-shadow:none;font-weight:700}
+.opts small{flex:none;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.big{font:500 44px/1 var(--head)}
+.walk{display:flex;justify-content:space-between;gap:10px}
+.walk button{flex:1;padding-inline:12px;font-weight:400;line-height:1.25}
+#prev::before{content:"‹\2002"}#next::after{content:"\2002›"}
+</style>
+    <section class="quiz" id="quiz" aria-live="polite"></section>
+    <nav class="walk" aria-label="Other objects"><button class="btn quiet" id="prev"></button><button class="btn quiet" id="next"></button></nav>
+  </div>
+</div></dialog>
+
+<script>
+/* ---------- The objects. In every question the first answer is the right one; the page shuffles them. ----------
+   p: place on a phone map, l: place on a wide map (percent), s: picture size, m: width in metres, to: what it becomes */
+const OBJ=[
+{id:'orion-nebula',type:'Emission nebula',name:'Orion Nebula',p:[27,5.3],l:[8.5,26],s:158,m:2.3e17,size:'About 24 light-years wide',to:['protostar'],
+ a:'A giant cloud of gas and dust where new stars are being born. Gravity pulls clumps of the cloud together until they are dense and hot enough to become stars.',
+ b:'It glows because the hot young stars in its middle flood the gas with ultraviolet light. Hydrogen answers in red and pink, oxygen in blue-green.',
+ f:{Distance:'About 1,340 light-years',Mass:'About 2,000 Suns',Temperature:'Glowing gas near 10,000 °C',Age:'Under 3 million years','Seeing it':"Naked eye: the fuzzy \"star\" in Orion's sword"},
+ q:[['Why does the Orion Nebula glow?',['Hot young stars light up its gas','Its dust is slowly burning away','It reflects light from our own Sun'],'Ultraviolet light from the young stars energises the gas, and the gas gives that energy back as visible light.'],
+  ['What is happening inside it?',['New stars are forming','An old star is exploding','Two galaxies are merging'],'It is a stellar nursery, one of the closest big ones to Earth.'],
+  ['Where would you look for it?',["In Orion's sword",'Right beside the North Star','In the handle of the Big Dipper'],'It hangs below the three stars of the belt and is visible without a telescope from a dark place.']]},
+{id:'horsehead',type:'Dark nebula',name:'Horsehead Nebula',p:[75,5.7],l:[9,71],s:132,m:3.3e16,size:'About 3.5 light-years tall',to:['protostar'],
+ a:"A cold, thick cloud of dust and gas. It gives off no visible light of its own, so we only see its outline against a glowing curtain of hydrogen behind it.",
+ b:'Williamina Fleming found it on a photographic plate in 1888. Light from nearby stars is wearing it away, and in about 5 million years the horse will be gone.',
+ f:{Distance:'About 1,400 light-years',Mass:'Roughly 30 Suns',Temperature:'Around −250 °C inside','Time left':'About 5 million years','Seeing it':'Large telescope and a very dark sky, or a long photo'},
+ q:[['Why does the Horsehead look black?',['Its dust blocks the light behind it','It is an empty hole in the stars','A black hole swallows its light'],'Dark nebulae are full of dust. We see their silhouette, not a gap.'],
+  ['What is the red glow behind it?',['Hydrogen gas','A distant galaxy','Molten iron'],'Energised hydrogen shines in a deep red, the same light that colours most emission nebulae.'],
+  ['What will become of the shape?',['Starlight will wear it away','It will harden into a planet','It will last as long as the galaxy'],'Radiation from nearby stars erodes the cloud. It should last about 5 million more years.']]},
+{id:'protostar',type:'Newborn star',name:'HL Tauri',p:[50,18.2],l:[22.5,49],s:124,m:3e13,size:'Disc about 200 times the Earth–Sun distance',to:['brown-dwarf','red-dwarf','sun','blue-supergiant'],
+ a:'A star so young that it is still wrapped in the material it formed from. The leftovers have flattened into a spinning disc of gas and dust.',
+ b:'In 2014 the ALMA telescope showed bright rings with dark gaps between them. The gaps are most likely swept clean by planets that are still forming.',
+ f:{Distance:'About 450 light-years',Mass:'About 2 Suns',Temperature:'Star near 4,000 °C, outer disc far below freezing',Age:'Under 1 million years','Seeing it':'Only with professional telescopes'},
+ q:[['What surrounds HL Tauri?',['A disc of gas and dust','A shell of thick solid ice','A ring of older, dying stars'],'The disc is what remains from the birth of the star. Planets are built from it.'],
+  ['What probably made the dark gaps?',['Forming planets','Sunspots','Passing black holes'],'Young planets gather or push away material along their orbits and leave gaps behind.'],
+  ['Why is HL Tauri so useful to us?',['It shows how our Solar System may have begun','It is the nearest star to our own Solar System','It is the oldest star anyone has ever measured'],'The Sun probably had a disc like this 4.6 billion years ago.']]},
+{id:'brown-dwarf',type:'Brown dwarf',name:'Luhman 16',p:[14,25.2],l:[22.5,86],s:82,m:1.42e8,size:'Each about as wide as Jupiter',to:[],
+ a:'A "failed star". It formed like a star but never gathered enough mass to keep ordinary hydrogen fusing in its core, so it just cools down slowly.',
+ b:'Luhman 16 is a pair circling each other, and the closest brown dwarfs we know. They are cool enough to have weather: patchy clouds of hot mineral grains.',
+ f:{Distance:'6.5 light-years',Mass:'About 35 and 29 Jupiters',Temperature:'About 1,000 °C',Age:'About 400 to 800 million years','Seeing it':'Large telescope, southern sky'},
+ q:[['Why is a brown dwarf called a failed star?',['It is too light to keep hydrogen fusing','It exploded before it had fully formed','It lost all its gas to a neighbour'],'Below about 80 Jupiter masses the core never gets hot enough for steady hydrogen fusion.'],
+  ['About how wide is each half of Luhman 16?',['Like Jupiter','Like the Moon','Like the Sun'],'Brown dwarfs pack far more mass than Jupiter into roughly the same width.'],
+  ['What are the clouds on Luhman 16 made of?',['Hot mineral grains','Water droplets','Frozen methane snow'],'At around 1,000 °C, minerals can form cloud grains much like water does on Earth.']]},
+{id:'red-dwarf',type:'Red dwarf',name:'Proxima Centauri',p:[14,37.7],l:[37,85.5],s:88,m:2.14e8,size:'About 210,000 km, 15% of the Sun',to:[],
+ a:'A small, cool star that burns its fuel very slowly. Red dwarfs are the most common stars in the Milky Way: about three in every four.',
+ b:"Proxima is the closest star to the Sun, yet too faint to see with the naked eye. It has at least one planet at a distance where water could be liquid, but strong flares blast it often.",
+ f:{Distance:'4.25 light-years',Mass:'12% of the Sun',Temperature:'About 2,700 °C',Age:'About 5 billion years, with trillions to go','Seeing it':'Small telescope, southern sky'},
+ q:[['What is special about where Proxima is?',['It is the closest star to the Sun','It sits in the centre of the galaxy','It is outside the Milky Way'],'It is 4.25 light-years away. Light that leaves it today arrives in just over four years.'],
+  ['How long can a red dwarf live?',['Trillions of years','A few million years','About 10 billion years'],'It uses its fuel so slowly that no red dwarf has ever had time to die of old age.'],
+  ['How common are red dwarfs in our galaxy?',['About three in four stars','About one in a hundred stars','Only a handful are known'],'They are everywhere, but so faint that you cannot see a single one without help.']]},
+{id:'sun',type:'Yellow dwarf',name:'The Sun',p:[48,34.3],l:[37,55],s:122,m:1.39e9,size:'1.39 million km, 109 Earths wide',to:['red-giant'],
+ a:'A middle-aged, medium-sized star. In its core, hydrogen fuses into helium, and the energy from that is the light and warmth we live on.',
+ b:'It is white seen from space; our air makes it look yellow. It holds 99.8% of all the mass in the Solar System and is about halfway through its life.',
+ f:{Distance:'150 million km, 8.3 light-minutes',Mass:'330,000 Earths',Temperature:'5,500 °C outside, 15 million °C in the core',Age:'4.6 billion years','Seeing it':'Never look directly: use a certified solar filter'},
+ q:[['What powers the Sun?',['Hydrogen fusing into helium','Burning gas mixed with oxygen','Radioactive metal in its core'],'It is fusion, not fire. There is no oxygen burning in the Sun.'],
+  ['How old is sunlight when it reaches us?',['About 8 minutes','About 1 second','About 4 years'],'Light needs 8.3 minutes to cross the 150 million km to Earth.'],
+  ['What will the Sun become next?',['A red giant','A black hole','A neutron star'],'In about 5 billion years it swells into a red giant. It is far too light to make a neutron star or black hole.']]},
+{id:'blue-supergiant',type:'Blue supergiant',name:'Rigel',p:[81,25.2],l:[36.5,20],s:132,m:1.04e11,size:'About 75 Suns wide',to:['red-supergiant'],
+ a:'A huge, extremely bright star that burns through its fuel at a furious pace. It looks blue-white because its surface is about twice as hot as the Sun.',
+ b:"Rigel marks one of Orion's feet and outshines the Sun around 100,000 times. The price is a short life: it is only some 8 million years old and already near its end.",
+ f:{Distance:'About 860 light-years',Mass:'About 20 Suns',Temperature:'About 12,000 °C',Age:'About 8 million years','Seeing it':"Naked eye: Orion's lower right star, seen from the north"},
+ q:[['What does the blue-white colour tell you?',['Its surface is very hot','Its surface is very cold','It is moving away from us fast'],'Hotter stars look bluer and cooler stars redder, the opposite of the taps in a bathroom.'],
+  ['Why do massive stars like Rigel die young?',['They burn their fuel much faster','They contain hardly any hydrogen','They get pulled apart by planets'],'More mass means a hotter core, and fusion there runs enormously faster.'],
+  ['Which constellation is Rigel in?',['Orion','Lyra','Cygnus'],"It is one of Orion's feet, diagonally across from Betelgeuse."]]},
+{id:'red-giant',type:'Red giant',name:'Arcturus',p:[46,49.7],l:[51,57],s:138,m:3.5e10,size:'About 25 Suns wide',to:['planetary-nebula'],
+ a:'A star that has used up the hydrogen in its core. The core shrinks and heats up, while the outer layers swell and cool to orange.',
+ b:"Arcturus has about the same mass as the Sun, so it is a good preview of the Sun's future. It is the brightest star in the northern half of the sky.",
+ f:{Distance:'About 37 light-years',Mass:'About 1.1 Suns',Temperature:'About 4,000 °C',Age:'About 7 billion years','Seeing it':'Naked eye: follow the curve of the Big Dipper\'s handle'},
+ q:[['Why has Arcturus swollen up?',['Its core ran out of hydrogen','It swallowed another big star','It is filling up with cold dust'],'When core hydrogen is gone, the core contracts and the outer layers puff outwards.'],
+  ['Why does Arcturus show us our own future?',['It has about the same mass as the Sun','It was once a planet circling the Sun','It is exactly the same age as the Sun'],'Mass decides how a star lives. Arcturus is like the Sun, only further along.'],
+  ['Compared with the Sun, its surface is…',['Cooler','Hotter','Exactly the same'],'The energy spreads over a far larger surface, so each part of it is cooler and more orange.']]},
+{id:'red-supergiant',type:'Red supergiant',name:'Betelgeuse',p:[80,40.3],l:[50.5,20],s:166,m:1.06e12,size:'About 700 Suns wide',to:['supernova-remnant'],
+ a:"A massive star in its last stage. Put it where the Sun is, and it would swallow Mercury, Venus, Earth and Mars.",
+ b:'In late 2019 it faded dramatically because it had thrown out a cloud of dust. It will explode as a supernova, probably within about 100,000 years. In 2025 astronomers reported a small companion star close beside it.',
+ f:{Distance:'About 550 to 700 light-years',Mass:'About 15 to 19 Suns',Temperature:'About 3,300 °C',Age:'About 10 million years','Seeing it':"Naked eye: Orion's orange shoulder"},
+ q:[['How will Betelgeuse end?',['As a supernova','By fading into a brown dwarf','By turning back into a nebula and star'],'Stars above roughly 8 Suns end with a collapsing core and a huge explosion.'],
+  ['Why did it dim in late 2019?',['Dust it threw out hid part of it','A planet parked in front of it','It ran out of fuel for a few months'],'Gas it ejected cooled into dust and blocked some of the light.'],
+  ["If it replaced the Sun, what would happen to Earth?",['Earth would be inside the star','Earth would freeze within days','Earth would drift off into space'],"Betelgeuse is so large that Earth's whole orbit fits inside it."]]},
+{id:'planetary-nebula',type:'Planetary nebula',name:'Ring Nebula',p:[38,64.2],l:[65,64],s:136,m:9.46e15,size:'About 1 light-year wide',to:['white-dwarf'],
+ a:'The last breath of a star like the Sun. As a red giant dies it sheds its outer layers, and the hot core left in the middle makes the gas glow.',
+ b:'It has nothing to do with planets. Early astronomers thought these small round discs looked like planets in their telescopes, and the name stuck.',
+ f:{Distance:'About 2,500 light-years',Mass:'A fraction of the Sun in glowing gas',Temperature:'Central star over 100,000 °C',Age:'A few thousand years','Seeing it':'Small telescope, in the constellation Lyra'},
+ q:[['What made the Ring Nebula?',['A dying star shedding its outer layers','Two planets smashing into each other','A black hole tearing a galaxy apart'],'Stars like the Sun end gently by letting go of their outer gas.'],
+  ['Why is it called a planetary nebula?',['It looked like a planet in old telescopes','It is where new planets are always born','It circles the Sun like a planet does'],'The name is a historical mix-up. No planets are needed.'],
+  ['What is left in the middle?',['A core turning into a white dwarf','A black hole that eats the ring','A newborn star that is growing'],'The exposed core is tiny and extremely hot, and will cool as a white dwarf.']]},
+{id:'white-dwarf',type:'White dwarf',name:'Sirius B',p:[15,77],l:[78.5,77],s:92,m:1.17e7,size:'About 11,700 km, just under Earth',to:[],
+ a:'The bare core of a dead star like the Sun. Fusion has stopped, so it only glows from leftover heat and cools for billions of years.',
+ b:'It squeezes the mass of the Sun into something the size of Earth. One teaspoon of it would weigh around 12 tonnes.',
+ f:{Distance:'8.6 light-years',Mass:'About 1 Sun',Temperature:'About 25,000 °C',Age:'About 230 million years, half of it as a white dwarf','Seeing it':'Hard: drowned in the glare of Sirius A'},
+ q:[['Why does a white dwarf still shine?',['It has leftover heat','It is still fusing hydrogen','It reflects its neighbours'],'Nothing new is being made. It is an ember that takes billions of years to cool.'],
+  ['Which pair describes Sirius B best?',["The Sun's mass, Earth's size","Earth's mass, the Sun's size","Jupiter's mass, the Moon's size"],'That is why it is so dense: about 12 tonnes per teaspoon.'],
+  ['Why is Sirius B hard to see?',['Bright Sirius A is right next to it','It lies on the far side of the galaxy','It is hidden inside a dark nebula'],'Sirius A is the brightest star in the night sky and outshines it thousands of times.']]},
+{id:'supernova-remnant',type:'Supernova remnant',name:'Crab Nebula',p:[76,56.3],l:[65,29],s:152,m:1.04e17,size:'About 11 light-years wide',to:['pulsar','magnetar','black-hole'],
+ a:'The wreckage of a massive star that exploded. Its torn outer layers are still racing outwards at about 1,500 km every second.',
+ b:'Chinese astronomers saw the explosion in the year 1054, bright enough to be visible in daytime for about three weeks. Explosions like this spread oxygen, iron and other elements through space.',
+ f:{Distance:'About 6,500 light-years',Mass:'About 5 Suns of ejected gas',Temperature:'Filaments near 15,000 °C',Age:'Seen exploding in 1054','Seeing it':'Small telescope, in the constellation Taurus'},
+ q:[['What created the Crab Nebula?',['A massive star exploding','A cloud about to form stars','A comet that broke into pieces'],'It is a supernova remnant: what is left after a massive star blew up.'],
+  ['When did people see the explosion?',['In the year 1054','In the year 1969','About 65 million years ago'],'Astronomers in China wrote about a "guest star" that shone even by day.'],
+  ['Why do supernovae matter to us?',['They spread elements like oxygen and iron','They keep the Sun from running out of fuel','They push the planets along their orbits'],'Much of the material in planets and people was scattered by exploding stars.']]},
+{id:'pulsar',type:'Neutron star',name:'Crab Pulsar',p:[51,77.4],l:[78.5,9.5],s:122,m:2e4,size:'About 20 km, like a city',to:[],cap:'Shown about 120 times slower than real life',
+ a:'When a massive star explodes, its core can be crushed into a ball of neutrons. This one is still spinning inside the Crab Nebula.',
+ b:'It turns 30 times per second and sweeps beams of radiation around like a lighthouse. Each time a beam crosses Earth we see a pulse, so this kind of neutron star is called a pulsar. A teaspoon of it would weigh billions of tonnes.',
+ f:{Distance:'About 6,500 light-years',Mass:'About 1.4 Suns',Temperature:'Around a million °C',Age:'Born in the explosion seen in 1054',Spin:'30 turns per second','Seeing it':'Radio, X-ray or large telescopes'},
+ q:[['Why does a pulsar seem to blink?',['Its beams sweep past us as it spins','It switches itself on and off','Planets keep passing in front of it'],'The beams shine all the time. We only see them when they point at us, like a lighthouse.'],
+  ['About how wide is a neutron star?',['20 km','20,000 km','2 million km'],'More mass than the Sun, in a ball that would fit over a city.'],
+  ['How fast does the Crab Pulsar spin?',['30 times per second','Once per day','Once per hour'],'The star was slowly rotating before. As the core shrank it sped up, like a skater pulling in their arms.']]},
+{id:'magnetar',type:'Magnetar',name:'SGR 1806−20',p:[86,73.3],l:[78.5,47],s:116,m:2e4,size:'About 20 km, like a city',to:[],
+ a:'A rare kind of neutron star with the strongest magnetic fields known, around a thousand trillion times stronger than Earth\'s.',
+ b:'On 27 December 2004 its field snapped into a new shape and it flared. For a fifth of a second it was, in gamma rays, brighter than the full Moon, and it disturbed Earth\'s upper atmosphere from across the galaxy.',
+ f:{Distance:'Roughly 30,000 to 50,000 light-years, hard to measure',Mass:'Probably 1 to 2 Suns',Temperature:'Millions of °C',Age:'Young: such fields fade in about 10,000 years',Spin:'One turn every 7.6 seconds','Seeing it':'X-ray and gamma-ray telescopes only'},
+ q:[['What makes a magnetar special?',['Its extreme magnetic field','Its enormous size','Its many moons'],'It is a neutron star, but with a field far beyond that of an ordinary one.'],
+  ['What did SGR 1806−20 do in December 2004?',['It sent out a giant flare','It turned into a black hole','It swallowed a nearby planet'],'The flare lit up detectors on many satellites and even affected our upper atmosphere.'],
+  ['What kind of object is a magnetar?',['A neutron star','A red giant','A white dwarf'],'Magnetars and pulsars are both neutron stars. The difference lies in what powers the light we see.']]},
+{id:'black-hole',type:'Stellar black hole',name:'Cygnus X-1',p:[68,87.1],l:[91.5,30],s:132,m:1.25e5,size:'Point of no return up to 125 km wide',to:['supermassive'],
+ a:'When the heaviest stars die, nothing can stop the core from collapsing. It becomes a region where gravity is so strong that not even light gets out.',
+ b:'The hole is invisible, but it pulls gas from a blue giant star beside it. The gas spirals in, heats to millions of degrees and shines in X-rays. The arch you see over the hole is the back of that disc: gravity bends its light around.',
+ f:{Distance:'About 7,200 light-years',Mass:'About 21 Suns',Temperature:'Inner disc: millions of °C',Age:'A few million years','Seeing it':'The hole never, its companion star with binoculars'},
+ q:[['How do we know the black hole is there?',['Hot gas falling in shines in X-rays','We can see its solid black surface','It makes a sound we can record'],'The gas outside the hole gives it away, along with the way it swings its companion star around.'],
+  ['What does it feed on?',['Gas from its companion star','Light from distant galaxies','Rocks from an asteroid belt'],'A blue supergiant circles it every 5.6 days and loses gas to it.'],
+  ['What is the event horizon?',['The border that nothing can escape','The hot, bright edge of the disc','The solid ground of a black hole'],'It is not a surface you could stand on, only the last point from which light can still get away.']]},
+{id:'supermassive',type:'Supermassive black hole',name:'Sagittarius A*',p:[25,89],l:[91.5,66],s:142,m:2.5e10,size:'About 25 million km wide',to:[],
+ a:'The giant at the centre of the Milky Way. Astronomers proved it is there by following stars that whip around something heavy and invisible.',
+ b:'In 2022 the Event Horizon Telescope showed the first picture of its shadow, a dark circle in a ring of glowing gas. How such giants grew so heavy is still an open question; merging and swallowing gas both play a part.',
+ f:{Distance:'About 27,000 light-years',Mass:'About 4.3 million Suns',Temperature:'Gas around it: up to billions of °C',Age:'Unknown, probably billions of years','Seeing it':'Radio and infrared telescopes only'},
+ q:[['Where is Sagittarius A*?',['In the centre of the Milky Way','At the edge of the Solar System','In the centre of the Andromeda Galaxy'],'The whole galaxy turns around that region, and we are about 27,000 light-years from it.'],
+  ['How was its mass worked out?',['By tracking stars that circle it','By sending a probe past it','By weighing the light it gives off'],'The star S2 goes round it in just 16 years. Its orbit reveals how heavy the centre must be.'],
+  ['What did the 2022 picture show?',["The hole's shadow in a ring of gas",'A star falling through the surface','The inside of the black hole itself'],'The Event Horizon Telescope linked radio dishes across the world to see it.']]}
+];
+</script>
+
+<script>
+/* ---------- Pictures: one WebGL canvas draws every object, small ones are copied onto the map ---------- */
+const PRE=`precision highp float;uniform vec2 R;uniform float T,Z;uniform vec4 A,B,C;uniform vec2 V[16];
+float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float f2(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.1;a*=.5;}return s;}
+float f3(vec3 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*n3(p);p=p*2.03+5.7;a*=.5;}return s;}
+float rid(vec2 p){float s=0.,a=.55;for(int i=0;i<4;i++){float n=1.-abs(2.*n2(p)-1.);s+=a*n*n*n;p=mat2(1.6,1.2,-1.2,1.6)*p+3.3;a*=.5;}return s;}
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+vec2 P(){return (2.*gl_FragCoord.xy-R)/min(R.x,R.y);}
+vec3 pts(vec2 p,float g,float th){vec2 i=floor(p*g),f=fract(p*g)-.5;float h=h1(i+.5);vec2 o=(vec2(h1(i+3.7),h1(i+9.2))-.5)*.7;float d=length(f-o);return step(th,h)*exp(-d*d*mix(60.,160.,h1(i+1.3)))*mix(vec3(1.,.82,.7),vec3(.75,.95,1.),h1(i+5.1));}
+vec3 back(vec2 p){return Z*(pts(p,7.,.82)+.6*pts(p+4.,13.,.8)+.35*pts(p+9.,22.,.8));}
+void put(vec3 c,float solid,vec2 p){float r=length(p);float m=Z>.5?1.:smoothstep(1.,.72,r);c=c/(1.+.28*c);float a=clamp(max(max(max(c.r,c.g),c.b),solid),0.,1.);gl_FragColor=vec4(min(c,vec3(1.))*m,a*m);}
+`;
+const FS={
+star:`void main(){vec2 p=P();float r=length(p),s=C.x;vec3 col=vec3(0);float px=2./min(R.x,R.y),in_=smoothstep(s+px,s-px,r);
+ float z=sqrt(max(s*s-r*r,0.));vec3 n=vec3(p,z)/s;vec3 q=n;q.xz=rot(T*.06)*q.xz;
+ vec3 w=q*A.a;float f=f3(w+1.6*vec3(f3(w*.7+T*.03),f3(w*.7+4.),f3(w*.7+8.-T*.03)));
+ float gr=n3(q*A.a*6.+T*.15)*.6+n3(q*A.a*13.-T*.2)*.4;f=smoothstep(.26,.74,f+.34*(gr-.5));
+ vec3 c=mix(B.rgb,A.rgb,mix(1.,f,B.a));
+ float sp=smoothstep(.7,.8,f3(q*2.6+20.))*C.y;c*=1.-.8*sp;
+ float mu=max(n.z,0.);c*=.5+.72*pow(mu,.5);c+=A.rgb*A.rgb*.22*mu+C.w*vec3(1.1)*mu;
+ float d=max(r-s,0.),an=atan(p.y,p.x);float ray=.55+.75*n3(vec3(cos(an)*2.4,sin(an)*2.4,d*3.-T*.12));
+ vec3 g=mix(A.rgb,B.rgb,smoothstep(0.,.35,d))*(exp(-d*13.)*.75+exp(-d*4.2)*.42*ray)*C.z;
+ float sk=C.w*(exp(-abs(p.x)*46.)*exp(-abs(p.y)*3.)+exp(-abs(p.y)*46.)*exp(-abs(p.x)*3.));
+ col=mix(g+back(p)*(1.-exp(-d*5.)),c*1.25,in_)+sk*A.rgb;put(col,in_,p);}`,
+brown:`vec4 ball(vec2 p,float s,float o,float t){float r=length(p);float px=2./min(R.x,R.y);p=rot(t)*p;float z=sqrt(max(s*s-r*r,0.));vec3 n=vec3(p,z)/s;
+ float lo=atan(n.x,n.z)+T*.12+o,la=asin(clamp(n.y,-1.,1.));
+ float w=f2(vec2(lo*1.6,la*5.)+o);float b=f2(vec2(lo*.7+w*.8,la*8.+w*1.3+o));
+ vec3 c=mix(vec3(.2,.03,.07),vec3(.98,.36,.2),smoothstep(.3,.72,b));c=mix(c,vec3(1.,.66,.4),smoothstep(.66,.8,b)*.8);
+ c*=.25+.95*pow(max(n.z,0.),.6);float g=exp(-max(r-s,0.)*9.)*.28;float i=smoothstep(s+px,s-px,r);return vec4(mix(vec3(.85,.2,.15)*g,c*1.2,i),i);}
+ void main(){vec2 p=P();vec4 b=ball(p-vec2(.47,.42),.27,3.,.5),a=ball(p+vec2(.14,.14),.55,0.,.32);vec3 c=mix(b.rgb+back(p)*(1.-b.a),vec3(0),a.a)+a.rgb;put(c,max(a.a,b.a),p);}`,
+orion:`void main(){vec2 p=P();vec2 q=p*1.25+vec2(.1,.12);float t=T*.012;
+ vec2 w=vec2(f2(q*1.7+t),f2(q*1.7+5.2-t));vec2 u=vec2(f2(q*1.5+2.6*w+1.7),f2(q*1.5+2.6*w+8.3+t));float f=f2(q*1.8+2.4*u);
+ float r=length(q*vec2(1.,1.15)-vec2(.02,.03));float wing=exp(-r*r*1.55)+.45*exp(-pow(abs(q.y+.35+.55*q.x*q.x),2.)*9.)*exp(-q.x*q.x*1.1);
+ float d=wing*(.18+smoothstep(.2,.74,f))*1.9;
+ vec3 c=mix(vec3(.42,.05,.16),vec3(1.,.4,.46),smoothstep(.2,.75,f))*d;
+ c+=vec3(.08,.62,.62)*wing*smoothstep(.42,.8,u.x)*1.1*exp(-r*1.1);
+ c+=vec3(1.,.84,.74)*exp(-r*r*9.)*(.55+1.5*f);
+ float bay=smoothstep(.3,.02,length((q-vec2(.16,.26))*vec2(1.,1.5))-.15*f);c*=1.-.6*bay;
+ vec2 k=q-vec2(.0,-.02);float s=0.;s+=exp(-length(k)*70.)+exp(-length(k-vec2(.05,.03))*80.)+exp(-length(k-vec2(.02,.07))*80.)+exp(-length(k-vec2(-.04,.045))*90.);
+ c+=vec3(.85,.96,1.)*s*2.4;c+=.8*pts(q+2.,9.,.86)*(.4+wing)+back(p)*.5;put(c,0.,p);}`,
+horse:`float poly(vec2 p){float d=dot(p-V[0],p-V[0]),s=1.;vec2 pj=V[15];for(int i=0;i<16;i++){vec2 vi=V[i];vec2 e=pj-vi,w=p-vi;vec2 b=w-e*clamp(dot(w,e)/dot(e,e),0.,1.);d=min(d,dot(b,b));bool c1=p.y>=vi.y,c2=p.y<pj.y,c3=e.x*w.y>e.y*w.x;if((c1&&c2&&c3)||(!c1&&!c2&&!c3))s=-s;pj=vi;}return s*sqrt(d);}
+ void main(){vec2 p=P();float n=f2(p*4.+3.),n1=f2(p*9.);
+ float cur=f2(vec2(p.x*5.+f2(p*2.)*1.4,p.y*.9+T*.01));
+ vec3 c=mix(vec3(.3,.03,.1),vec3(1.,.42,.45),smoothstep(.22,.85,cur*(.8+.35*p.y)+.12));c*=.55+.45*smoothstep(-1.,.6,p.y);
+ c+=.9*pts(p+1.,8.,.88)+.5*pts(p+6.,15.,.88);
+ float d=poly(p*1.02+vec2(0,.02))+(n-.5)*.13+(n1-.5)*.07;float base=p.y+.74+(f2(p*vec2(2.2,3.)+9.)-.5)*.6;d=min(d,base);
+ float in_=smoothstep(.03,-.05,d);float rim=exp(-pow((d+.015)*22.,2.))*smoothstep(-.7,.5,p.y);
+ vec3 dk=mix(vec3(.02,.06,.075),vec3(.2,.07,.1),smoothstep(.45,.85,f2(p*5.+n*2.))*.8);
+ c=mix(c,dk,in_)+vec3(1.,.62,.5)*rim*.55*(.5+n);
+ vec2 s=p-vec2(-.62,.55);c+=vec3(.8,.92,1.)*(exp(-length(s)*26.)*1.6+exp(-length(s)*7.)*.35);
+ float e=Z>.5?smoothstep(1.9,.9,length(p*vec2(.8,1.))):1.;float m=Z>.5?e:smoothstep(1.,.72,length(p));c=min(c/(1.+.2*c),vec3(1.));gl_FragColor=vec4(c*m,m);}`,
+disc:`float gap(float r,float a,float w){return 1.-exp(-pow((r-a)/w,2.));}
+ void main(){vec2 p=P();vec2 q=rot(.72)*p;q.y/=.68;float r=length(q)/.86;float an=atan(q.y,q.x);
+ float b=exp(-r*1.55)*1.55*smoothstep(1.03,.93,r);b*=mix(1.,gap(r,.13,.026),.75)*mix(1.,gap(r,.28,.034),.85)*mix(1.,gap(r,.38,.016),.45)*mix(1.,gap(r,.55,.036),.85)*mix(1.,gap(r,.64,.02),.55)*mix(1.,gap(r,.78,.034),.85);
+ float st=f2(vec2(r*26.,an*2.+3.));float sw=n2(vec2(an*2.5-T*.5/(.25+r),r*5.));b*=.82+.22*st+.16*sw;
+ vec3 c=mix(vec3(.6,.08,.05),vec3(1.,.5,.18),smoothstep(.05,.62,b));c=mix(c,vec3(1.,.9,.68),smoothstep(.6,1.25,b));c*=b*1.35;
+ c+=vec3(1.,.9,.72)*exp(-length(p)*17.)*1.9+vec3(1.,.42,.2)*exp(-length(p)*3.)*.16;c+=back(p)*smoothstep(.95,1.1,r);put(c,0.,p);}`,
+ring:`void main(){vec2 p=rot(-.45)*P();vec2 q=p/vec2(.76,.6);float an=atan(q.y,q.x);float r=length(q);
+ float w=f2(vec2(cos(an)*2.4,sin(an)*2.4)+r*1.2);r+=(w-.5)*.2;float fil=rid(vec2(an*4.,r*2.6)+w)*.8+.45;
+ float t=T*.01;float haze=f2(p*4.+t);
+ vec3 c=vec3(.12,.5,.72)*smoothstep(1.,.25,r)*(.35+.55*haze);
+ c+=vec3(.25,.85,.66)*exp(-pow((r-.66)/.17,2.))*(.35+.5*fil);
+ c+=vec3(1.,.72,.3)*exp(-pow((r-.86)/.115,2.))*fil*.95;
+ c+=vec3(.95,.24,.24)*exp(-pow((r-1.05)/.12,2.))*fil*.9;
+ c+=vec3(.6,.12,.2)*exp(-max(r-1.,0.)*4.)*step(1.,r)*.5*(.3+rid(vec2(an*7.,r*1.2)));
+ c+=vec3(.9,.97,1.)*(exp(-length(p)*60.)*3.+exp(-length(p)*14.)*.25);c+=back(p)*smoothstep(.9,1.5,r);put(c,0.,p);}`,
+crab:`void main(){vec2 p=rot(.5)*P();vec2 q=p/vec2(.86,.64);float n=f2(p*2.6+2.);float r=length(q)+(n-.5)*.55;float t=T*.012;
+ float body=smoothstep(1.02,.55,r);vec2 w=vec2(f2(p*2.4+t),f2(p*2.4+6.));
+ float a=rid(p*3.4+w*1.8),b=rid(p*6.2+w*2.4+5.),e=rid(p*4.6-w*2.+11.);
+ vec3 c=vec3(.3,.5,.72)*body*exp(-dot(q,q)*2.2)*(.6+.7*n);
+ float ed=smoothstep(1.12,.75,r);
+ c+=vec3(1.,.4,.17)*pow(a,1.5)*2.1*ed;c+=vec3(1.,.74,.4)*pow(b,1.8)*1.7*ed*smoothstep(.05,.7,r);c+=vec3(.25,.8,.6)*pow(e,2.8)*.8*ed;
+ c+=vec3(.85,.15,.16)*pow(a,1.4)*smoothstep(.6,.95,r)*ed*.9;
+ c+=vec3(.92,.98,1.)*exp(-length(p)*48.)*2.;c+=back(p)*smoothstep(.8,1.3,r);put(c,0.,p);}`,
+pulsar:`void main(){vec2 p=P();float ph=T*1.571+.62,al=.62;vec3 m=vec3(sin(al)*cos(ph),cos(al),sin(al)*sin(ph));m.xy=rot(-.32)*m.xy;
+ vec2 d=normalize(m.xy);float L=length(m.xy);float al2=dot(p,d),pe=dot(p,vec2(-d.y,d.x));vec3 c=vec3(0);float r=length(p);
+ float tw=al2*m.z;float w=.018+abs(al2)*.13;float be=exp(-pow(pe/w,2.))*exp(-abs(al2)*(1.15/max(L,.35)))*smoothstep(.02,.16,abs(al2));
+ be*=.8+.45*n2(vec2(abs(al2)*9.-T*5.,pe*12.));c+=mix(vec3(.45,.9,.95),vec3(.85,1.,1.),exp(-abs(pe)/w))*be*(1.+.7*sign(al2)*m.z)*1.35;
+ vec2 q=vec2(pe,al2);float s2=q.x*q.x/max(dot(q,q),1e-4);float LL=r/max(s2,.002);float ln=abs(fract(LL*3.2)-.5);float lw=.035+.05*LL;
+ c+=vec3(.35,.72,.78)*smoothstep(lw,0.,ln)*smoothstep(1.75,.3,LL)*smoothstep(.1,.2,r)*.42;
+ float ra=.115,px=2./min(R.x,R.y),i=smoothstep(ra+px,ra-px,r);float z=sqrt(max(ra*ra-r*r,0.))/ra;
+ c+=vec3(.55,.85,1.)*(exp(-max(r-ra,0.)*17.)*.75+exp(-r*3.4)*.22);
+ c=mix(c+back(p),vec3(.9,.98,1.)*(.95+.6*z)*(.92+.16*n2(p*50.)),i);put(c,i,p);}`,
+magnetar:`void main(){vec2 p=rot(.38)*P();float r=length(p);float s2=p.x*p.x/max(r*r,1e-4);float LL=r/max(s2,.002);
+ float wob=.05*sin(T*.8+LL*5.)+.08*(n2(p*3.+T*.15)-.5);float v=LL*4.4+wob*3.;float ln=abs(fract(v)-.5),id=floor(v);float lw=.05+.055*LL;
+ float ru=.55+.45*sin(T*1.1+id*2.1-r*7.);vec3 c=mix(vec3(1.,.45,.52),vec3(.5,.9,.88),smoothstep(.25,1.3,LL))*smoothstep(lw,0.,ln)*smoothstep(1.9,.4,LL)*(.5+.65*ru);
+ c+=vec3(1.,.3,.4)*exp(-LL*2.2)*.22;
+ float ra=.2,px=2./min(R.x,R.y),i=smoothstep(ra+px,ra-px,r);float z=sqrt(max(ra*ra-r*r,0.))/ra;vec3 n=vec3(p/ra,z);n.xz=rot(T*.25)*n.xz;
+ float k=1.-abs(2.*n3(n*3.2+4.)-1.);k=pow(k,9.)+.6*pow(1.-abs(2.*n3(n*6.+9.)-1.),9.);
+ vec3 b=mix(vec3(.42,.12,.2),vec3(.98,.6,.62),pow(z,.8)*.75)+vec3(1.,.93,.86)*k*1.2;
+ c+=vec3(1.,.5,.55)*(exp(-max(r-ra,0.)*11.)*.75);c=mix(c+back(p),b,i);put(c,i,p);}`,
+hole:`void main(){vec2 p0=P(),p=rot(C.z)*p0*C.x;float cy=cos(A.a),sy=sin(A.a);vec3 ro=vec3(0.,sy,cy)*16.;vec3 f=-normalize(ro),up=cross(vec3(1,0,0),f);
+ vec3 v=normalize(f*2.+vec3(1,0,0)*p.x+up*p.y),x=ro;vec3 hh=cross(x,v);float h2=dot(hh,hh);vec3 c=vec3(0);float tr=1.,ho=0.,mn=99.,cr=0.;
+ for(int i=0;i<120;i++){float r=length(x);mn=min(mn,r);if(r<1.){ho=1.;break;}if(r>17.&&dot(x,v)>0.)break;float dt=clamp(r*.11,.05,1.1);
+  v+=-1.5*h2*x/pow(r,5.)*dt;vec3 y=x+v*dt;
+  if(x.y*y.y<0.&&cr<2.){cr+=1.;vec3 k=mix(x,y,x.y/(x.y-y.y));float q=length(k.xz);if(q>2.2&&q<B.a){float an=atan(k.z,k.x),sp=T*2.2/pow(q,1.5);
+   float t1=f2(vec2(q*3.2,0.)+vec2(cos(an-sp),sin(an-sp))*1.7),t2=n2(vec2(q*9.,3.));float e=smoothstep(2.2,2.9,q)*smoothstep(B.a,B.a*.45,q)*pow(2.9/q,1.5)*(.35+1.15*t1+.4*t2);
+   vec3 tg=normalize(vec3(-k.z,0.,k.x));float dp=pow(max(1.+C.w*dot(tg,normalize(v)),.1),2.6);
+   vec3 e3=mix(B.rgb,A.rgb,smoothstep(.2,1.1,e*dp))*e*dp*C.y;c+=tr*e3;tr*=1.-clamp(e*1.1,0.,.86);}}
+  x=y;}
+ if(length(x)<9.&&ho<.5)ho=1.;
+ float g=smoothstep(3.4,1.5,mn)*(1.-ho);c+=mix(B.rgb,A.rgb,.6)*g*.16*tr;
+ vec3 bg=vec3(0);if(C.w>.25&&Z>.5){vec2 s=p0-vec2(-.78,.72);float r=length(s),i=smoothstep(.41,.395,r);float z=sqrt(max(.16-r*r,0.))/.4;bg+=mix(vec3(.45,.75,1.)*(exp(-max(r-.4,0.)*8.)*.7),vec3(.62,.84,1.)*(.55+.6*z)*(.85+.3*f2(s*9.+T*.03)),i);
+  vec2 a=vec2(-.5,.45),b=vec2(-.42,.1);vec2 pa=p0-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);float dd=length(pa-ba*h-vec2(-.05*sin(h*3.1416),0.));bg+=vec3(.5,.8,1.)*exp(-dd*dd*mix(120.,420.,h))*.55*(.6+.6*n2(vec2(h*9.-T*1.4,dd*20.)));bg+=back(p0)*(1.-i);}
+ else bg=back(p0);
+ c+=bg*tr*(1.-ho)*smoothstep(1.5,3.2,mn);float solid=max(ho,1.-tr);put(c,solid,p0);}`,
+sky:`void main(){vec2 p=gl_FragCoord.xy/R.x*3.;vec2 w=vec2(f2(p*1.3),f2(p*1.3+4.));float f=f2(p*1.4+w*2.);float g=f2(p*1.1-w*1.6+9.);
+ vec3 c=vec3(.015,.13,.16)*smoothstep(.35,.9,f)+vec3(.24,.05,.1)*smoothstep(.55,.95,g)*.6;gl_FragColor=vec4(c,max(c.r,max(c.g,c.b)));}`
+};
+/* kind and colours for each object: A = hot colour + detail, B = cool colour + contrast, C = extras */
+const LOOK={
+'orion-nebula':['orion'],'horsehead':['horse'],'protostar':['disc'],'brown-dwarf':['brown'],
+'red-dwarf':['star',[1,.5,.28,3.2],[.55,.07,.05,1],[.5,.7,1.15,0]],
+'sun':['star',[1,.95,.72,6],[1,.62,.2,.9],[.6,1,1.1,0]],
+'blue-supergiant':['star',[.86,.95,1,7],[.5,.76,1,.75],[.58,0,1.5,.18]],
+'red-giant':['star',[1,.74,.36,3.2],[.86,.33,.1,1],[.68,.35,.85,0]],
+'red-supergiant':['star',[1,.6,.3,1.7],[.62,.09,.05,1],[.72,.4,.9,0]],
+'planetary-nebula':['ring'],
+'white-dwarf':['star',[.95,.99,1,3],[.75,.9,1,.4],[.17,0,1.5,1]],
+'supernova-remnant':['crab'],'pulsar':['pulsar'],'magnetar':['magnetar'],
+'black-hole':['hole',[.86,.96,1,.17],[.2,.5,.95,8.4],[1.25,1.5,.2,.3]],
+'supermassive':['hole',[1,.86,.55,.6],[.95,.32,.08,6.6],[1.05,1.15,-.35,.22]]};
+const HORSE=[-.6,-1.2,-.52,-.7,-.5,-.25,-.42,.16,-.24,.46,-.06,.64,.06,.55,.2,.46,.46,.24,.68,.06,.7,-.12,.54,-.24,.32,-.16,.2,-.32,.26,-.66,.5,-1.2];
+const cv=document.getElementById('gl');let gl=null,progs={};
+const opt={alpha:true,premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:true};
+try{gl=cv.getContext('webgl',opt)}catch(e){}
+function setup(){progs={};const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0)}
+if(gl)setup();
+function prog(k){
+  if(progs[k])return progs[k];
+  const mk=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)&&!gl.isContextLost())console.error(k,gl.getShaderInfoLog(o));return o};
+  const p=gl.createProgram();gl.attachShader(p,mk(gl.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,PRE+FS[k]));
+  gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);
+  const u={};for(const n of['R','T','Z','A','B','C','V'])u[n]=gl.getUniformLocation(p,n);
+  return progs[k]={p,u};
+}
+function draw(id,w,h,t,z){
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  const [k,A=[0,0,0,0],B=A,C=A]=LOOK[id]||[id];
+  if(!gl)return flat(cv,LOOK[id]);
+  const {p,u}=prog(k);gl.viewport(0,0,w,h);gl.useProgram(p);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform2f(u.R,w,h);gl.uniform1f(u.T,t);gl.uniform1f(u.Z,z);gl.uniform4fv(u.A,A);gl.uniform4fv(u.B,B);gl.uniform4fv(u.C,C);
+  if(u.V)gl.uniform2fv(u.V,new Float32Array(HORSE));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+/* Without WebGL: a plain glowing ball in the object's colours */
+function flat(c,look){const x=c.getContext('2d');if(!x||!look)return;const w=c.width,h=c.height,r=Math.min(w,h)/2,f=a=>`rgb(${a.slice(0,3).map(v=>v*255|0)})`,g=x.createRadialGradient(w/2,h/2,0,w/2,h/2,r);x.clearRect(0,0,w,h);
+  const A=look[1]||[1,.6,.62],B=look[2]||[.2,.5,.55];g.addColorStop(0,look[0]==='hole'?'#000':f(A));g.addColorStop(.45,look[0]==='hole'?'#000':f(A));g.addColorStop(.55,f(B));g.addColorStop(1,'transparent');x.fillStyle=g;x.fillRect(0,0,w,h)}
+</script>
+
+<script>
+{
+const $=i=>document.getElementById(i),by=Object.fromEntries(OBJ.map(o=>[o.id,o]));
+const map=$('map'),view=$('view'),calm=matchMedia('(prefers-reduced-motion:reduce)'),KEY='stellar-objects-v1';
+/* answers: {id:[1 right, 0 wrong, null not yet]} kept in this browser */
+let done={};
+try{done=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(done))}catch(e){}};
+const res=id=>Array.isArray(done[id])?done[id]:[null,null,null];
+
+/* ---- map ---- */
+map.insertAdjacentHTML('beforeend',OBJ.map(o=>`<button class="obj" data-id="${o.id}" style="--x:${o.p[0]};--y:${o.p[1]};--u:${o.l[0]};--v:${o.l[1]};--s:${o.s}"><canvas width="300" height="300" aria-hidden="true"></canvas><span><strong>${o.type}</strong>${o.name}<em></em></span></button>`).join(''));
+const btn=id=>map.querySelector(`[data-id="${id}"]`);
+function marks(){
+  let n=0;
+  for(const o of OBJ){const r=res(o.id),k=r.filter(v=>v===1).length;n+=k;btn(o.id).querySelector('em').innerHTML=r.map((v,i)=>`<i class="${i<k?'y':''}"></i>`).join('');btn(o.id).setAttribute('aria-label',`${o.type}, ${o.name}. ${k} of 3 questions right`)}
+  const all=OBJ.length*3;$('total').textContent=n===all?'All 48 right. Well done!':`${n} of ${all} right`;$('bar').style.width=n/all*100+'%';
+}
+map.addEventListener('click',e=>{const b=e.target.closest('.obj');if(b)open(b.dataset.id)});
+
+function lines(){
+  const W=map.clientWidth,H=map.clientHeight,wide=innerWidth>=900,k=parseFloat(getComputedStyle(map).getPropertyValue('--k'))||1;
+  const at=o=>{const q=wide?o.l:o.p;return{x:q[0]/100*W,y:q[1]/100*H,r:o.s*k/2}};let s='';
+  for(const o of OBJ)for(const t of o.to){
+    const a=at(o),b=at(by[t]),dx=b.x-a.x,dy=b.y-a.y,down=btn(o.id).lastElementChild.offsetHeight+2;let x1,y1,c1;
+    if(Math.abs(dx)>Math.abs(dy)*(wide?.35:.9)){const t0=Math.max(-.6,Math.min(.6,Math.atan2(dy,Math.abs(dx)))),d=Math.sign(dx);x1=a.x+d*a.r*.9*Math.cos(t0);y1=a.y+a.r*.9*Math.sin(t0);c1=[d*Math.cos(t0*.7),Math.sin(t0*.7)]}
+    else{const n=Math.abs(dx)<4?0:Math.sign(dx);x1=a.x+n*Math.min(30,Math.abs(dx)*.35);y1=a.y+(dy>0?a.r+down:-a.r);c1=[0,Math.sign(dy)]}
+    const L=Math.hypot(b.x-x1,b.y-y1);let ux=(x1-b.x)/L,uy=(y1-b.y)/L;if(uy>.6){ux=-.97;uy=.24}const e=b.r*.88+6,x2=b.x+ux*e,y2=b.y+uy*e,g=Math.max(0,L-e)*.4,c=[x1+c1[0]*g,y1+c1[1]*g,x2+ux*g,y2+uy*g];
+    const an=Math.atan2(y2-c[3],x2-c[2]),h=q=>`${x2-9*Math.cos(an+q)} ${y2-9*Math.sin(an+q)}`;
+    s+=`<path class="${t==='supermassive'?'maybe':''}" d="M${x1} ${y1}C${c[0]} ${c[1]} ${c[2]} ${c[3]} ${x2} ${y2}"/><path d="M${h(.5)}L${x2} ${y2}L${h(-.5)}"/>`;
+  }
+  $('lines').innerHTML=s;
+}
+function sky(){
+  const c=$('sky'),W=c.clientWidth,H=c.clientHeight,d=Math.min(devicePixelRatio||1,2);if(!W||!H)return;c.width=W*d;c.height=H*d;const x=c.getContext('2d');
+  if(gl&&!view.open){const w=360,h=Math.round(Math.min(360*H/W,1400));draw('sky',w,h,0,0);x.imageSmoothingQuality='high';x.drawImage(cv,0,0,c.width,c.height)}
+  let s=7;const r=()=>(s=(s*16807)%2147483647)/2147483647,n=W*H/2100;
+  for(let i=0;i<n;i++){const b=r();x.globalAlpha=.25+.65*b*b;x.fillStyle=['#ecf6f3','#bfe9ee','#ffd9cf'][r()*3|0];x.beginPath();x.arc(r()*c.width,r()*c.height,(.45+1.1*b**6)*d,0,7);x.fill()}
+}
+/* small pictures, one per frame so the page stays quick */
+let queue=[];
+function thumbs(){
+  if(view.open){requestAnimationFrame(()=>setTimeout(thumbs,400));return}
+  const o=queue.shift();if(!o)return;const c=btn(o.id).firstElementChild;
+  if(gl){draw(o.id,300,300,o.id==='pulsar'?0:6,0);const x=c.getContext('2d');x.clearRect(0,0,300,300);x.drawImage(cv,0,0)}else flat(c,LOOK[o.id]);
+  requestAnimationFrame(thumbs);
+}
+const ro=new ResizeObserver(()=>{lines();sky()});
+
+/* ---- one object ---- */
+let cur=null,quiz=null,raf=0,scale=1,t0=0;
+const list=a=>a.map(id=>`<button data-go="${id}">${by[id].type}</button>`).join('');
+function open(id,keep){
+  const o=by[id];if(!o)return;cur=o;
+  $('vtype').textContent=o.type;$('vname').textContent=o.name;$('v1').textContent=o.a.replace(/X-ray/g,'X\u2011ray');$('v2').textContent=o.b.replace(/X-ray/g,'X\u2011ray');$('vsize').textContent=o.size;$('cap').textContent=o.cap||'';
+  $('dot').style.left=(Math.log10(o.m)-4)/14*100+'%';
+  $('facts').innerHTML=Object.entries(o.f).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  const from=OBJ.filter(q=>q.to.includes(id)).map(q=>q.id);
+  $('links').innerHTML=(from.length?`<div><span>${id==='supermassive'?'May have grown from':'Comes from'}</span>${list(from)}</div>`:'')+(o.to.length?`<div><span>${id==='black-hole'?'May grow into':o.to.length>1?'Can turn into':'Turns into'}</span>${list(o.to)}</div>`:`<div><span>This is the end of the line: ${END[id]}</span></div>`);
+  const i=OBJ.indexOf(o),n=OBJ.length;$('prev').textContent=OBJ[(i+n-1)%n].type;$('prev').dataset.go=OBJ[(i+n-1)%n].id;$('next').textContent=OBJ[(i+1)%n].type;$('next').dataset.go=OBJ[(i+1)%n].id;
+  if(!keep)start();else ask();
+  if(!view.open){view.showModal();document.documentElement.style.overflow='hidden'}
+  view.scrollTop=0;$('text').scrollTop=0;
+  try{history.replaceState(null,'','#'+id)}catch(e){}
+  t0=performance.now()-6000;cancelAnimationFrame(raf);last=0;slow=0;loop(performance.now());
+}
+const END={'brown-dwarf':'it just keeps cooling.','red-dwarf':'it will outlive every other kind of star.','white-dwarf':'it slowly cools and fades.','pulsar':'it slows down and goes quiet.','magnetar':'its field fades and it becomes an ordinary neutron star.','supermassive':'it only grows heavier.'};
+let last=0,slow=0;
+function loop(now){
+  raf=0;if(!view.open||document.hidden)return;
+  if(now-last>30){
+    const dt=now-last;if(last&&dt>55){if(++slow>12&&scale>.45){scale*=.75;slow=0}}else if(slow)slow--;
+    last=now;const b=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,1.75)*scale;
+    if(b.width&&b.bottom>0)draw(cur.id,Math.round(b.width*d),Math.round(b.height*d),(now-t0)/1000,1);
+  }
+  if(!calm.matches)raf=requestAnimationFrame(loop);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view.open&&!raf){last=0;loop(performance.now())}});
+function shut(){if(view.open)view.close()}
+view.addEventListener('close',()=>{document.documentElement.style.overflow='';cancelAnimationFrame(raf);raf=0;try{history.replaceState(null,'','#')}catch(e){}btn(cur.id).focus({preventScroll:true});btn(cur.id).scrollIntoView({block:'nearest'});if(queue.length)thumbs()});
+$('back').onclick=shut;
+$('toquiz').onclick=()=>{$('quiz').scrollIntoView({behavior:calm.matches?'auto':'smooth',block:'start'});$('quiz').querySelector('button').focus({preventScroll:true})};
+view.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){open(g.dataset.go);$('back').focus({preventScroll:true})}});
+
+/* ---- quiz ---- */
+const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function start(){quiz={n:0,got:[null,null,null],pick:null,order:mix([0,1,2])};ask()}
+function ask(){
+  const q=cur.q[quiz.n],dots=quiz.got.map((v,i)=>`<i class="${v===1?'y':v===0?'n':i===quiz.n?'now':''}"></i>`).join('');
+  const head=t=>`<header><h3>${t}</h3><em aria-hidden="true">${dots}</em></header>`;
+  if(!q){const k=quiz.got.filter(v=>v===1).length;
+    $('quiz').innerHTML=head('Your result')+`<p class="big">${k} of 3</p><p>${['No luck this time. The answers are all in the text above.','One down. Read the text above once more and try again.','Nearly there. One more to go.','Every one right.'][k]}</p><div class="row"><button class="btn" data-go="${$('next').dataset.go}">Next: ${$('next').textContent}</button><button class="btn quiet" id="again">Try again</button></div>`;
+    $('again').onclick=()=>{start();$('quiz').querySelector('.opts button').focus({preventScroll:true})};return}
+  const p=quiz.pick;
+  $('quiz').innerHTML=head(`Question ${quiz.n+1} of 3`)+`<p class="q">${q[0]}</p><div class="opts">${quiz.order.map(i=>`<button data-i="${i}" ${p===null?'':'disabled'} class="${p===null?'':i===0?'y':i===p?'n':''}">${q[1][i]}${p===null?'':i===0?'<small>Right answer</small>':i===p?'<small>Not this one</small>':''}</button>`).join('')}</div>`+(p===null?'':`<p>${q[2]}</p><div class="row"><button class="btn" id="go">${quiz.n<2?'Next question':'See result'}</button></div>`);
+  if(p!==null)$('go').onclick=()=>{quiz.n++;quiz.pick=null;quiz.order=mix([0,1,2]);ask();const b=$('quiz').querySelector('button');if(b)b.focus({preventScroll:true})};
+}
+$('quiz').addEventListener('click',e=>{
+  const b=e.target.closest('[data-i]');if(!b||quiz.pick!==null)return;
+  quiz.pick=+b.dataset.i;const ok=quiz.pick===0?1:0;quiz.got[quiz.n]=ok;
+  const r=[...res(cur.id)];if(r[quiz.n]!==1)r[quiz.n]=ok;done[cur.id]=r;save();marks();ask();
+  $('go').focus({preventScroll:true});$('go').scrollIntoView({block:'nearest',behavior:calm.matches?'auto':'smooth'});
+});
+let sure=0;
+$('clear').onclick=e=>{const b=e.currentTarget;if(!sure){b.textContent='Tap again to clear all answers';sure=setTimeout(()=>{sure=0;b.textContent='Clear my answers'},4000);return}clearTimeout(sure);sure=0;done={};save();marks();b.textContent='Answers cleared';setTimeout(()=>b.textContent='Clear my answers',2000)};
+
+/* iPhones can drop the graphics context while the app is in the background */
+cv.addEventListener('webglcontextlost',e=>e.preventDefault());
+cv.addEventListener('webglcontextrestored',()=>{setup();sky();if(view.open&&!raf)loop(performance.now())});
+
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({done,id:view.open?cur.id:null,quiz}));
+function boot(d){
+  if(d?.done&&Object.keys(d.done).length)done=d.done;
+  marks();lines();sky();queue=[...OBJ];thumbs();ro.observe(map);
+  if(d?.id&&by[d.id]){quiz=d.quiz;open(d.id,!!quiz)}else if(by[location.hash.slice(1)])open(location.hash.slice(1));
+}
+addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(by[id]&&(!view.open||cur.id!==id))open(id);else if(!id)shut()});
+if(hot?.ready)hot.ready(boot);else boot(hot?.data);
+}
+</script>
+</body>
+</html>
